@@ -1,6 +1,8 @@
 {
   "game_title": "明日方舟：终末地（官服）",
-  "stay_seconds": 60,
+  "stay_seconds": 30,
+  "random_taps_min": 3,
+  "random_taps_max": 6,
   "enter_timeout_seconds": 420,
   "login_timeout_seconds": 240,
   "manual_timeout_seconds": 300,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 from typing import Callable, Optional
 from urllib.parse import quote
@@ -349,13 +350,35 @@ class AccountSession:
         await self._dismiss_checkin()
         await self._enter_game()
 
+        await self._random_taps_in_game()
+
         stay = (self.account.stay_seconds if self.account.stay_seconds is not None
                 else self.cfg.stay_seconds)
         self.log.info("已进入游戏画面，停留 %d 秒", stay)
         self.phase(f"游戏中停留 {stay}s")
         await self._pause(stay)
 
-        await self._exit_game()
+        if not await self._exit_game():
+            self.log.warning("没有找到「退出游戏」菜单（可能还在加载画面），已直接关闭浏览器，云端会话稍后会自动回收")
+
+    async def _random_taps_in_game(self) -> None:
+        """进入游戏后，在游戏画面内随机位置点若干下（每下之间随机等 1~5 秒）。"""
+        lo = max(1, self.cfg.random_taps_min)
+        hi = max(lo, self.cfg.random_taps_max)
+        count = random.randint(lo, hi)
+        page = await self._ensure_page()
+        vp = page.viewport_size or {"width": self.cfg.viewport_width,
+                                    "height": self.cfg.viewport_height}
+        self.log.info("进入游戏后将在画面随机点击 %d 次（每下间隔随机 1~5 秒）", count)
+        for i in range(count):
+            self._check_stop()
+            rx = random.uniform(0.15, 0.85)
+            ry = random.uniform(0.15, 0.78)
+            x, y = int(vp["width"] * rx), int(vp["height"] * ry)
+            await page.mouse.click(x, y)
+            self.log.info("  随机点击 %d/%d：(%d, %d)", i + 1, count, x, y)
+            if i < count - 1:
+                await self._pause(random.uniform(1, 5))
 
     async def _start_game(self) -> None:
         self.phase("启动云终末地")
@@ -450,6 +473,16 @@ class AccountSession:
             out.append(s)
         return out
 
+    @staticmethod
+    def _text_similar(a: str, b: str) -> float:
+        """两帧 OCR 文本的词集合 Jaccard 相似度（OCR 每帧可能漏字，不能要求完全相等）。"""
+        if not a or not b:
+            return 0.0
+        sa, sb = set(a.split()), set(b.split())
+        if not sa or not sb:
+            return 0.0
+        return len(sa & sb) / len(sa | sb)
+
     async def _enter_game(self) -> None:
         self.phase("等待进入游戏")
         deadline = time.monotonic() + self.cfg.enter_timeout_seconds
@@ -461,6 +494,8 @@ class AccountSession:
         last_logged = ""
         popup_text = ""
         popup_clicks = 0
+        title_text = ""
+        title_clicks = 0
         stable = 0
         step = 0
         while time.monotonic() < deadline:
@@ -481,6 +516,18 @@ class AccountSession:
             if "点击任意位置继续" in text:
                 await self._tap(0.5, 0.5)
                 await self._pause(1.5)
+                title_text, title_clicks = "", 0
+                last_text, stable = "", 0
+                continue
+            if "适龄提示" in text or "CADPA" in text or "沪ICP备" in text:
+                # 标题/加载资源画面：OCR 偶尔漏掉「点击任意位置继续」，兜底点一下画面中间，
+                # 且不把这类画面算作「已进入游戏」
+                if text != title_text:
+                    title_text, title_clicks = text, 0
+                if title_clicks < 3:
+                    title_clicks += 1
+                    await self._tap(0.5, 0.5)
+                    await self._pause(1.5)
                 last_text, stable = "", 0
                 continue
             if "获得奖励" in text:
@@ -512,7 +559,7 @@ class AccountSession:
                     await self._shot("enter_blocked")
                     raise AccountError(msg)
 
-            if len(text) >= 2 and text == last_text:
+            if len(text) >= 2 and self._text_similar(text, last_text) >= 0.6:
                 stable += 1
             else:
                 stable = 0
@@ -546,20 +593,24 @@ class AccountSession:
         if page is None or page.is_closed():
             return False
         try:
-            await page.keyboard.press("Escape")
-            await page.wait_for_timeout(900)
             exit_btn = page.get_by_text("退出游戏", exact=True).first
-            if await exit_btn.is_visible(timeout=1500):
-                await exit_btn.click(timeout=3000)
-                await page.wait_for_timeout(1200)
-                confirm = page.get_by_text("直接退出", exact=True).first
-                if await confirm.is_visible(timeout=1500):
-                    await confirm.click(timeout=3000)
-                    await page.wait_for_timeout(1500)
-                    self.log.info("已退出云游戏会话")
-                    return True
+            # 随机点击可能打开了某个游戏内面板，一次 Esc 不一定能唤出云游戏菜单，多按几次
+            for _ in range(3):
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(900)
+                if await exit_btn.is_visible(timeout=1200):
+                    break
+            else:
+                return False
+            await exit_btn.click(timeout=3000)
+            await page.wait_for_timeout(1200)
+            confirm = page.get_by_text("直接退出", exact=True).first
+            if await confirm.is_visible(timeout=1500):
+                await confirm.click(timeout=3000)
+                await page.wait_for_timeout(1500)
+                self.log.info("已退出云游戏会话")
                 return True
-            return False
+            return True
         except Exception as e:
             if not quiet:
                 self.log.warning("退出游戏时出错（已忽略）：%s", e)

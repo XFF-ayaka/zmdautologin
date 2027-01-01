@@ -17,7 +17,10 @@ class Config:
     # 目标游戏在 cg.163.com 搜索页里的完整标题
     game_title: str = "明日方舟：终末地（官服）"
     # 进入游戏画面后停留的秒数，然后退出换下一个账号
-    stay_seconds: int = 60
+    stay_seconds: int = 30
+    # 进入游戏后随机点击游戏画面的次数范围（每次之间随机等 1~5 秒）
+    random_taps_min: int = 3
+    random_taps_max: int = 6
     # 从点击启动到出现游戏画面（串流）的最长等待秒数
     enter_timeout_seconds: int = 420
     # 登录弹窗出现后等待登录完成的最长秒数
