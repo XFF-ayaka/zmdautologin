@@ -364,7 +364,7 @@ class AccountSession:
             self.log.warning("没有找到「退出游戏」菜单（可能还在加载画面），已直接关闭浏览器，云端会话稍后会自动回收")
 
     async def _random_taps_in_game(self) -> None:
-        """进入游戏后，在游戏画面内随机位置点若干下（每下之间随机等 1~5 秒）。"""
+        """进入游戏后，先在游戏画面内随机点若干下（每下间隔随机 1~5 秒），再点「领取 / 一键领取」。"""
         lo = max(1, self.cfg.random_taps_min)
         hi = max(lo, self.cfg.random_taps_max)
         count = random.randint(lo, hi)
@@ -381,6 +381,66 @@ class AccountSession:
             self.log.info("  随机点击 %d/%d：(%d, %d)", i + 1, count, x, y)
             if i < count - 1:
                 await self._pause(random.uniform(1, 5))
+        # 随机点击完成后，再点画面上出现的「领取 / 一键领取」按钮（可能连续出现多个）
+        for _ in range(3):
+            self._check_stop()
+            if not await self._try_tap_claim():
+                break
+
+    async def _ocr_items(self) -> list[dict]:
+        """截屏并 OCR，返回带坐标的文字框列表（坐标基于截图，中心点为 cx/cy）。"""
+        page = await self._ensure_page()
+        self.shot_dir.mkdir(parents=True, exist_ok=True)
+        path = self.shot_dir / "_ocr_current.png"
+        await page.screenshot(path=str(path))
+        return await asyncio.to_thread(screen.recognize_items, path)
+
+    @staticmethod
+    def _find_claim_button(items: list[dict]) -> dict | None:
+        """在 OCR 结果里找「一键领取 / 领取」按钮，优先一键领取。"""
+        def norm(text: str) -> str:
+            return text.replace(" ", "").replace("\u3000", "")
+
+        for it in items:
+            t = norm(it["text"])
+            if ("一键领取" in t or "键领取" in t) and "已领取" not in t:
+                return it
+        for it in items:
+            t = norm(it["text"])
+            if t in ("领取", "立即领取", "点击领取", "领取奖励", "领取奖励。"):
+                return it
+        return None
+
+    async def _tap_ocr_item(self, item: dict) -> None:
+        """点击一个 OCR 文字框的中心（截图坐标按比例换算到页面坐标）。"""
+        page = await self._ensure_page()
+        vp = page.viewport_size or {"width": self.cfg.viewport_width,
+                                    "height": self.cfg.viewport_height}
+        iw, ih = vp["width"], vp["height"]
+        try:
+            from PIL import Image
+            with Image.open(self.shot_dir / "_ocr_current.png") as im:
+                iw, ih = im.size
+        except Exception:
+            pass
+        x = item["cx"] * vp["width"] / iw
+        y = item["cy"] * vp["height"] / ih
+        await page.mouse.click(x, y)
+        self.log.info("点击了「%s」按钮：(%d, %d)", item["text"].strip(), int(x), int(y))
+
+    async def _try_tap_claim(self) -> bool:
+        """画面上有「领取 / 一键领取」按钮就点一下；没有就什么也不做。"""
+        try:
+            items = await self._ocr_items()
+        except Exception as e:
+            self.log.debug("OCR 失败：%s", e)
+            return False
+        item = self._find_claim_button(items)
+        if item is None:
+            return False
+        await self._tap_ocr_item(item)
+        await self._pause(1.0)
+        return True
 
     async def _start_game(self) -> None:
         self.phase("启动云终末地")
@@ -543,8 +603,15 @@ class AccountSession:
                 if text != popup_text:
                     popup_text, popup_clicks = text, 0
                 if popup_clicks < 3:
-                    # 游戏内活动弹窗（限时签到 / 馈赠活动 …）：点右上角的关闭按钮
+                    # 游戏内活动弹窗（限时签到 / 馈赠活动 …）：有「领取 / 一键领取」先点它，再点右上角关闭
                     popup_clicks += 1
+                    try:
+                        claim = self._find_claim_button(await self._ocr_items())
+                    except Exception:
+                        claim = None
+                    if claim is not None:
+                        await self._tap_ocr_item(claim)
+                        await self._pause(1.5)
                     await self._tap(0.952, 0.175)
                     await self._pause(1.2)
                     last_text, stable = "", 0
