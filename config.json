@@ -1,0 +1,19 @@
+{
+  "game_title": "明日方舟：终末地（官服）",
+  "stay_seconds": 60,
+  "enter_timeout_seconds": 420,
+  "login_timeout_seconds": 240,
+  "manual_timeout_seconds": 300,
+  "rate_limit_cooldown_seconds": 300,
+  "login_rate_limit_retries": 2,
+  "rate_limit_round_cooldown_seconds": 900,
+  "headless": false,
+  "browser_channel": "msedge",
+  "viewport_width": 1440,
+  "viewport_height": 900,
+  "cycle_delay_seconds": 5,
+  "retries_per_account": 1,
+  "loop_accounts": true,
+  "start_at": null,
+  "stop_file": "STOP"
+}

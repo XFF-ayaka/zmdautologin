@@ -1,0 +1,25 @@
+# 敏感信息：真实账号密码（模板请用 accounts.example.json）
+accounts.json
+
+# 运行产物：登录态 / 日志 / 状态 / 停止标志
+profiles/
+logs/
+state/
+STOP
+
+# 本地参考用的第三方仓库与工作区数据
+MaaEnd-2/
+.workbuddy/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

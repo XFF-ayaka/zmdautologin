@@ -1,0 +1,15 @@
+[
+  {
+    "name": "账号A",
+    "phone": "13800000000",
+    "password": "你的密码",
+    "enabled": true
+  },
+  {
+    "name": "账号B",
+    "phone": "13900000000",
+    "password": "另一个密码",
+    "enabled": true,
+    "stay_seconds": 90
+  }
+]
