@@ -76,6 +76,8 @@ class Account:
     password: str
     enabled: bool = True
     stay_seconds: int | None = None
+    # 可选：这个账号启动哪个游戏（搜索页里的完整标题），如「明日方舟：终末地（B服）」
+    game_title: str | None = None
 
     @property
     def masked_phone(self) -> str:
@@ -119,8 +121,10 @@ def load_accounts(path: Path | None = None, only: list[str] | None = None) -> li
         seen_phone.add(phone)
         enabled = item.get("enabled", True)
         stay = item.get("stay_seconds")
+        game_title = item.get("game_title")
         out.append(Account(name=name, phone=phone, password=password,
-                           enabled=bool(enabled), stay_seconds=int(stay) if stay is not None else None))
+                           enabled=bool(enabled), stay_seconds=int(stay) if stay is not None else None,
+                           game_title=str(game_title).strip() if game_title else None))
     if only:
         wanted = [s.strip() for s in only if s.strip()]
         picked = []

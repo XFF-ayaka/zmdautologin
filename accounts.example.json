@@ -11,5 +11,12 @@
     "password": "另一个密码",
     "enabled": true,
     "stay_seconds": 90
+  },
+  {
+    "name": "B服账号",
+    "phone": "13700000000",
+    "password": "第三个密码",
+    "enabled": true,
+    "game_title": "明日方舟：终末地（B服）"
   }
 ]

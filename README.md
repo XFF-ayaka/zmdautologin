@@ -60,6 +60,19 @@ copy accounts.example.json accounts.json      # Windows 命令提示符
 | `password` | 登录密码 |
 | `enabled` | 填 `false` 可临时停用这个账号 |
 | `stay_seconds` | 可选；覆盖 `config.json` 的 `stay_seconds`，这个账号进入游戏后单独停留这么多秒 |
+| `game_title` | 可选；这个账号启动哪个游戏（cg.163.com 搜索页里的完整标题），不填就用 `config.json` 的 `game_title`（默认官服）。B 服填 `明日方舟：终末地（B服）` |
+
+例如某个账号要开《明日方舟：终末地（B服）》（搜索「终末地」结果列表靠下/右下方的「秒玩」卡片），在它自己的条目里加 `game_title` 就行，其它账号继续用默认的官服：
+
+```json
+{
+  "name": "B服账号",
+  "phone": "13700000000",
+  "password": "你的密码",
+  "enabled": true,
+  "game_title": "明日方舟：终末地（B服）"
+}
+```
 
 ## 3. 配置（可选）
 
@@ -67,7 +80,7 @@ copy accounts.example.json accounts.json      # Windows 命令提示符
 
 | 配置项 | 默认 | 说明 |
 | --- | --- | --- |
-| `game_title` | `明日方舟：终末地（官服）` | 要启动的游戏在 cg.163.com 搜索页里的完整标题（搜索「终末地」后第一个结果的标题） |
+| `game_title` | `明日方舟：终末地（官服）` | 默认启动的游戏在 cg.163.com 搜索页里的完整标题（搜索「终末地」后第一个结果的标题）；账号里可用同名字段单独覆盖 |
 | `stay_seconds` | `30` | 进入游戏后停留多少秒再退出换号 |
 | `random_taps_min` / `random_taps_max` | `3` / `6` | 进入游戏后随机点击游戏画面的次数范围（每下之间随机等 1~5 秒） |
 | `enter_timeout_seconds` | `420` | 点击启动后等待进入游戏（串流出现游戏画面）的最长秒数 |
@@ -137,7 +150,7 @@ python main.py run --headless              # 后台运行（覆盖 config）
 
 1. 用这个账号专属的浏览器目录打开 `https://cg.163.com/#/search?key=终末地`，关掉首页广告弹窗；
 2. 检查登录态：`localStorage` 里有 `NCG-token` 就直接复用；没有就走登录：
-   - 点《明日方舟：终末地（官服）》的「秒玩」→ 弹出登录框
+   - 点该账号对应游戏卡片（默认《明日方舟：终末地（官服）》；填了 `game_title` 的账号就是对应版本，比如 B 服是《明日方舟：终末地（B服）》）的「秒玩」→ 弹出登录框
    - 填手机号 → 点「密码登录」→ 填密码 → 点「登录」
    - 首次登录会弹用户协议确认：点「同意」→ 再点一次「登录」
    - 等 `NCG-token` 出现（如果弹出滑块等安全验证，窗口里会提示，手动完成后自动继续）；

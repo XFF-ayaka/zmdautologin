@@ -173,9 +173,12 @@ class Runner:
                     pass
 
     def _log_plan(self) -> None:
-        names = "、".join(f"{a.name}({a.masked_phone})" for a in self.accounts)
+        def _label(a: Account) -> str:
+            extra = f"，{a.game_title}" if a.game_title else ""
+            return f"{a.name}({a.masked_phone}{extra})"
+        names = "、".join(_label(a) for a in self.accounts)
         self.log.info("开始运行：共 %d 个账号 [%s]", len(self.accounts), names)
-        self.log.info("游戏：%s；进入游戏后停留 %d 秒；浏览器：%s",
+        self.log.info("默认游戏：%s；进入游戏后停留 %d 秒；浏览器：%s",
                       self.cfg.game_title, self.cfg.stay_seconds,
                       "后台（headless）" if self.cfg.headless else "显示窗口")
         self.log.info("随时停止：按 Ctrl+C，或执行  python main.py stop")

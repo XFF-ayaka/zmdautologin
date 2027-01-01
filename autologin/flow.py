@@ -43,6 +43,8 @@ class AccountSession:
         self._shot_seq = 0
         self.ctx: BrowserContext | None = None
         self.page: Page | None = None
+        # 这个账号要启动的游戏（搜索页里的完整标题）：账号里单独指定则用账号的，否则用配置默认
+        self.game_title = (account.game_title or cfg.game_title).strip()
 
     # ------------------------------------------------------------------ 基础工具
     def phase(self, label: str) -> None:
@@ -212,7 +214,7 @@ class AccountSession:
 
     def _card(self):
         page = self.page
-        return page.locator(f'li.searchitem:has-text("{self.cfg.game_title}")').first
+        return page.locator("li.searchitem").filter(has_text=self.game_title).first
 
     async def _click_if_visible(self, text: str, timeout: float = 0.8) -> bool:
         try:
@@ -620,6 +622,7 @@ class AccountSession:
     async def run(self, stop: asyncio.Event) -> str:
         self.stop = stop
         self.shot_dir.mkdir(parents=True, exist_ok=True)
+        self.log.info("目标游戏：%s", self.game_title)
         await self._open_browser()
         try:
             await self._open_search()
