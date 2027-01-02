@@ -54,6 +54,8 @@ class Config:
     start_at: str | None = None
     # 一键停止标志文件名（放在项目根目录）
     stop_file: str = "STOP"
+    # 一键跳过当前账号标志文件名（放在项目根目录，控制台回车或 python main.py skip 触发）
+    skip_file: str = "SKIP"
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":

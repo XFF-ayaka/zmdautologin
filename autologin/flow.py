@@ -30,6 +30,10 @@ class StopRequested(Exception):
     """收到手动停止请求。"""
 
 
+class SkipRequested(Exception):
+    """收到跳过当前账号的请求（停止整体运行用 StopRequested）。"""
+
+
 class AccountSession:
     def __init__(self, pw, cfg: Config, account: Account, log,
                  on_phase: Optional[Callable[[str], None]] = None):
@@ -39,6 +43,8 @@ class AccountSession:
         self.log = log
         self.on_phase = on_phase or (lambda _p: None)
         self.stop: asyncio.Event = asyncio.Event()
+        # 跳过当前账号事件（由 Runner 注入；run() 里未提供时为 None，即不可跳过）
+        self.skip: asyncio.Event | None = None
         self.shot_dir = SCREEN_DIR / account.profile_key()
         self._shot_seq = 0
         self.ctx: BrowserContext | None = None
@@ -53,19 +59,29 @@ class AccountSession:
     def _check_stop(self) -> None:
         if self.stop.is_set():
             raise StopRequested()
+        if self.skip is not None and self.skip.is_set():
+            raise SkipRequested()
 
     async def _pause(self, seconds: float) -> None:
-        """可被停止事件打断的等待。"""
-        end = time.monotonic() + seconds
-        while True:
-            self._check_stop()
-            left = end - time.monotonic()
-            if left <= 0:
-                return
-            try:
-                await asyncio.wait_for(self.stop.wait(), timeout=min(0.25, left))
-            except asyncio.TimeoutError:
-                pass
+        """可被停止/跳过事件打断的等待。"""
+        self._check_stop()
+        stop_t = asyncio.ensure_future(self.stop.wait())
+        skip_t = (asyncio.ensure_future(self.skip.wait())
+                  if self.skip is not None else None)
+        tasks = {stop_t, skip_t} if skip_t is not None else {stop_t}
+        try:
+            end = time.monotonic() + seconds
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return
+                await asyncio.wait(tasks, timeout=min(0.25, left),
+                                   return_when=asyncio.FIRST_COMPLETED)
+                self._check_stop()
+        finally:
+            stop_t.cancel()
+            if skip_t is not None:
+                skip_t.cancel()
 
     async def _shot(self, name: str) -> None:
         try:
@@ -762,8 +778,9 @@ class AccountSession:
             return False
 
     # ------------------------------------------------------------------ 主流程
-    async def run(self, stop: asyncio.Event) -> str:
+    async def run(self, stop: asyncio.Event, skip: asyncio.Event | None = None) -> str:
         self.stop = stop
+        self.skip = skip
         self.shot_dir.mkdir(parents=True, exist_ok=True)
         self.log.info("目标游戏：%s", self.game_title)
         await self._open_browser()
@@ -775,10 +792,11 @@ class AccountSession:
                 await self._login()
             await self._launch_and_stay()
             return "完成"
-        except StopRequested:
+        except (StopRequested, SkipRequested):
             page = self.page
             if page is not None and not page.is_closed() and GAME_URL_MARK in page.url:
-                self.log.info("收到停止请求，正在退出云游戏会话…")
+                reason = "收到停止请求" if self.stop.is_set() else "收到跳过请求"
+                self.log.info("%s，正在退出云游戏会话…", reason)
                 try:
                     await self._exit_game(quiet=True)
                 except Exception:

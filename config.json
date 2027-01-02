@@ -20,5 +20,6 @@
   "loop_accounts": true,
   "max_cycles": 4,
   "start_at": null,
-  "stop_file": "STOP"
+  "stop_file": "STOP",
+  "skip_file": "SKIP"
 }

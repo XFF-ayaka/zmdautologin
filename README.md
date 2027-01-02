@@ -4,7 +4,7 @@
 
 > 打开 `cg.163.com` → 用账号密码登录 → 在站内启动《明日方舟：终末地》（官服）云游戏 → 等自动登录进入游戏 → 停留一段时间 → 退出游戏 → 换下一个账号 → 循环
 
-支持**多个账号**、**定时开始**、**随时停止**。每个账号有独立的浏览器资料目录，登录态会保存，下次直接复用，不必每次输密码。
+支持**多个账号**、**定时开始**、**随时停止**、**随时跳过当前账号**。每个账号有独立的浏览器资料目录，登录态会保存，下次直接复用，不必每次输密码。
 
 ---
 
@@ -100,6 +100,7 @@ copy accounts.example.json accounts.json      # Windows 命令提示符
 | `max_cycles` | `4` | 最多执行几轮（所有账号都成功后提前结束） |
 | `start_at` | `null` | 默认定时开始时间，如 `"23:30"` 或 `"2026-01-01 08:00"`；`null` 表示立即开始 |
 | `stop_file` | `STOP` | 停止标志文件名 |
+| `skip_file` | `SKIP` | 跳过当前账号的标志文件名 |
 
 ## 4. 使用
 
@@ -130,6 +131,16 @@ python main.py run --at "23:30" --once       # 到点后所有账号只跑一轮
 - 在项目目录手动建一个名为 `STOP` 的空文件
 
 1 秒内生效：如果正在游戏中，会先尝试退出云游戏会话，再关闭浏览器；状态写成 `stopped`。
+
+### 随时跳过当前账号
+
+某个账号卡住或暂时不想跑时，可以让它跳过、直接换下一个账号。任意一种都行：
+
+- 在运行的**控制台窗口里按一下 Enter**（或输入 `s` 回车；输入 `q` 回车 = 停止整个运行）
+- 另开一个终端执行 `python main.py skip`，或双击 `skip.bat`
+- 在项目目录手动建一个名为 `SKIP` 的空文件
+
+被跳过的账号本次不计成功，日志和 `status` 里记为「用户手动跳过」；如果开着多轮（`loop_accounts`），下一轮还会再尝试它。跳过动作也会先尽量退出云游戏会话再换号。
 
 ### 查看状态
 
@@ -190,17 +201,17 @@ python main.py run --headless              # 后台运行（覆盖 config）
 
 ```text
 autologin/
-├─ main.py                  命令行入口（run / stop / status）
+├─ main.py                  命令行入口（run / skip / stop / status）
 ├─ config.json              配置（可不改，都有默认值）
 ├─ accounts.example.json    账号模板（复制为 accounts.json 再填）
 ├─ accounts.json            真实账号（已在 .gitignore 中，不会被提交）
 ├─ requirements.txt         Python 依赖
-├─ run.bat / stop.bat       双击运行 / 双击停止
+├─ run.bat / stop.bat / skip.bat   双击运行 / 双击停止 / 双击跳过当前账号
 ├─ README.md
 └─ autologin/
    ├─ config.py             配置与账号加载
    ├─ flow.py               单账号流程：登录 → 启动 → 进入 → 停留 → 退出
-   ├─ runner.py             多账号轮换、定时开始、随时停止
+   ├─ runner.py             多账号轮换、定时开始、随时停止、随时跳过
    ├─ screen.py             RapidOCR 画面文字识别
    ├─ state.py              state/status.json 读写
    └─ logging_setup.py      日志（控制台 + logs/run-*.log）

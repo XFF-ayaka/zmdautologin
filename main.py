@@ -4,6 +4,7 @@
     python main.py run                      立即开始（按 config.json / accounts.json）
     python main.py run --at "23:30"         定时开始（今天；已过则明天）
     python main.py run --at "2026-01-01 08:00" --once   指定时间只跑一轮
+    python main.py skip                     让正在运行的实例跳过当前账号、继续下一个
     python main.py stop                     让正在运行的实例停下来
     python main.py status                   查看当前状态
 """
@@ -67,6 +68,22 @@ def cmd_run(args) -> int:
     return code
 
 
+def cmd_skip(args) -> int:
+    cfg = Config.load(_config_path(args))
+    skip_file = ROOT / cfg.skip_file
+    status = StatusStore.read() or {}
+    running = status.get("state") in ("waiting", "running", "starting", "stopping")
+    skip_file.write_text(
+        f"skip requested at {dt.datetime.now():%Y-%m-%d %H:%M:%S}\n", encoding="utf-8")
+    if running:
+        print(f"已写入跳过标志 {skip_file.name}；正在运行的实例（账号：{status.get('current_account') or '-'}）"
+              f"会跳过当前账号并继续下一个。")
+    else:
+        print(f"已写入跳过标志 {skip_file.name}。当前没有检测到正在运行的实例"
+              f"（标志会在下次运行启动时自动清除）。")
+    return 0
+
+
 def cmd_stop(args) -> int:
     cfg = Config.load(_config_path(args))
     stop_file = ROOT / cfg.stop_file
@@ -125,6 +142,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--headless", action="store_true", help="后台运行（不显示浏览器窗口）")
     r.add_argument("--show", action="store_true", help="显示浏览器窗口（覆盖 config.json）")
     r.set_defaults(func=cmd_run)
+
+    s = sub.add_parser("skip", help="跳过正在运行的实例的当前账号，继续下一个")
+    s.add_argument("--config", help="配置文件路径（默认 config.json）")
+    s.set_defaults(func=cmd_skip)
 
     s = sub.add_parser("stop", help="随时停止正在运行的实例")
     s.add_argument("--config", help="配置文件路径（默认 config.json）")

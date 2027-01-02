@@ -1,14 +1,16 @@
-"""账号轮换调度：定时开始、循环执行、随时停止。"""
+"""账号轮换调度：定时开始、循环执行、随时停止、随时跳过当前账号。"""
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import sys
 import time
 
 from playwright.async_api import async_playwright
 
 from .config import ROOT, Account, Config
-from .flow import AccountError, AccountSession, RateLimited, StopRequested
+from .flow import (AccountError, AccountSession, RateLimited, SkipRequested,
+                   StopRequested)
 from .state import StatusStore
 
 TS_FMT = "%Y-%m-%d %H:%M:%S"
@@ -51,6 +53,9 @@ class Runner:
         self.stop_event = asyncio.Event()
         self.stop_file = ROOT / cfg.stop_file
         self._stop_reason = ""
+        # 跳过当前账号：SKIP 文件或控制台回车触发
+        self.skip_event = asyncio.Event()
+        self.skip_file = ROOT / cfg.skip_file
 
     # ---------- 停止 ----------
     def request_stop(self, reason: str = "") -> None:
@@ -65,10 +70,38 @@ class Runner:
             if self.stop_file.exists():
                 self.request_stop(f"检测到停止文件 {self.stop_file.name}")
                 return
+            if self.skip_file.exists():
+                try:
+                    self.skip_file.unlink()
+                except OSError:
+                    pass
+                if not self.skip_event.is_set():
+                    self.log.info("检测到跳过文件 %s，将跳过当前账号", self.skip_file.name)
+                self.skip_event.set()
             try:
                 await asyncio.wait_for(self.stop_event.wait(), timeout=0.5)
             except asyncio.TimeoutError:
                 pass
+
+    async def _watch_console(self) -> None:
+        """控制台模式：按 Enter（或输入 s 回车）跳过当前账号；输入 q 回车停止。"""
+        try:
+            if not sys.stdin or not sys.stdin.isatty():
+                return
+        except Exception:
+            return
+        loop = asyncio.get_running_loop()
+        while not self.stop_event.is_set():
+            line = await loop.run_in_executor(None, sys.stdin.readline)
+            if not line:  # 控制台被关闭 / EOF
+                return
+            text = line.strip().lower()
+            if text in ("q", "quit", "exit", "stop"):
+                self.request_stop("控制台输入 q")
+                return
+            if not self.skip_event.is_set():
+                self.log.info("收到控制台跳过请求，将跳过当前账号…")
+            self.skip_event.set()
 
     async def _sleep(self, seconds: float) -> None:
         """可被停止事件打断的等待。"""
@@ -105,14 +138,15 @@ class Runner:
 
     # ---------- 主流程 ----------
     async def run(self) -> int:
-        # 清掉上一次运行遗留的停止标志，避免刚启动就被停
-        try:
-            if self.stop_file.exists():
-                self.stop_file.unlink()
-        except OSError:
-            pass
+        # 清掉上一次运行遗留的停止/跳过标志，避免刚启动就被停或跳过
+        for f in (self.stop_file, self.skip_file):
+            try:
+                if f.exists():
+                    f.unlink()
+            except OSError:
+                pass
         watcher = asyncio.create_task(self._watch_stop_file())
-        cancelled = False
+        console = asyncio.create_task(self._watch_console())
         try:
             await self._wait_until_start()
             if self.stop_event.is_set():
@@ -146,6 +180,7 @@ class Runner:
                                   f"（跳过已成功的 {skipped} 个）" if skipped else "")
                     ok_count = 0
                     limited_count = 0
+                    skipped_count = 0
                     for account in pending:
                         if self.stop_event.is_set():
                             break
@@ -155,13 +190,17 @@ class Runner:
                             succeeded.add(account.phone)
                         elif result == "rate_limited":
                             limited_count += 1
+                        elif result == "skipped":
+                            skipped_count += 1
                         if self.stop_event.is_set():
                             break
                         await self._sleep(self.cfg.cycle_delay_seconds)
                     if self.stop_event.is_set():
                         break
-                    self.log.info("第 %d 轮结束：本轮成功 %d 个；累计成功 %d/%d",
-                                  cycle, ok_count, len(succeeded), len(self.accounts))
+                    self.log.info("第 %d 轮结束：本轮成功 %d 个%s；累计成功 %d/%d",
+                                  cycle, ok_count,
+                                  f"，手动跳过 {skipped_count} 个" if skipped_count else "",
+                                  len(succeeded), len(self.accounts))
                     if self.once:
                         self.log.info("--once：完成一轮账号后退出")
                         break
@@ -178,16 +217,16 @@ class Runner:
                                message=self._stop_reason or end_message)
             return 0
         except asyncio.CancelledError:
-            cancelled = True
             self.status.update(state="stopped", current_account=None, phase=None,
                                message="收到中断信号（Ctrl+C）")
             self.log.info("已中断，正在清理")
             raise
         finally:
             watcher.cancel()
-            if not cancelled:
+            console.cancel()
+            for t in (watcher, console):
                 try:
-                    await watcher
+                    await t
                 except (asyncio.CancelledError, Exception):
                     pass
 
@@ -205,9 +244,10 @@ class Runner:
         else:
             self.log.info("只跑一轮（loop_accounts=false 或 --once）")
         self.log.info("随时停止：按 Ctrl+C，或执行  python main.py stop")
+        self.log.info("跳过当前账号：运行中在控制台按 Enter（或输入 s 回车），或执行  python main.py skip")
 
     async def _run_account(self, pw, account: Account) -> str:
-        """跑一个账号；返回 ok / failed / rate_limited / stopped。"""
+        """跑一个账号；返回 ok / failed / rate_limited / skipped / stopped。"""
         attempts = max(1, self.cfg.retries_per_account + 1)
         for attempt in range(1, attempts + 1):
             if self.stop_event.is_set():
@@ -220,10 +260,17 @@ class Runner:
                 on_phase=lambda phase, a=account: self._set_phase(a, phase),
             )
             try:
-                message = await session.run(self.stop_event)
+                message = await session.run(self.stop_event, self.skip_event)
                 self.log.info("账号「%s」本轮完成：%s", account.name, message)
                 self.status.account_result(account.name, account.masked_phone, True, message)
                 return "ok"
+            except SkipRequested:
+                # 用户要求跳过：不再重试这个账号，清掉标志后直接换下一个
+                self.skip_event.clear()
+                self.log.info("账号「%s」已按用户要求跳过，切换下一个账号", account.name)
+                self.status.account_result(account.name, account.masked_phone, False,
+                                           "用户手动跳过")
+                return "skipped"
             except StopRequested:
                 self.status.account_result(account.name, account.masked_phone, False, "手动停止")
                 return "stopped"
