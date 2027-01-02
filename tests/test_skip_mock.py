@@ -110,11 +110,62 @@ async def test_skip_file_watcher():
             pass
 
 
+class FakeStdin:
+    def __init__(self, lines):
+        self._it = iter(lines)
+
+    def isatty(self):
+        return True
+
+    def readline(self):
+        try:
+            return next(self._it)
+        except StopIteration:
+            return ""
+
+
+async def test_console_commands():
+    """控制台命令：skip 回车=跳过当前账号；quit 回车=停止；其它输入只提示不动作。"""
+    import sys
+    import autologin.runner as runner_mod
+
+    old_stdin = sys.stdin
+    sys.stdin = FakeStdin(["skip\n", "hello\n", "quit\n", "skip\n"])
+    try:
+        r = Runner(Config(), [], FakeLog())
+        await asyncio.wait_for(r._watch_console(), timeout=3)
+        assert r.skip_event.is_set(), "输入 skip 回车应触发跳过"
+        assert r.stop_event.is_set(), "输入 quit 回车应停止"
+        assert r._stop_reason == "控制台输入 quit", r._stop_reason
+        print("[PASS] 控制台 skip/quit 命令")
+    finally:
+        sys.stdin = old_stdin
+
+
+async def test_console_bare_enter_ignored():
+    """单独按回车（空行）不再触发跳过。"""
+    import sys
+    import autologin.runner as runner_mod
+
+    old_stdin = sys.stdin
+    sys.stdin = FakeStdin(["\n", "\n", ""])
+    try:
+        r = Runner(Config(), [], FakeLog())
+        await asyncio.wait_for(r._watch_console(), timeout=3)
+        assert not r.skip_event.is_set(), "空回车不应触发跳过"
+        assert not r.stop_event.is_set(), "空回车不应停止"
+        print("[PASS] 空回车被忽略")
+    finally:
+        sys.stdin = old_stdin
+
+
 async def main():
     await test_pause_wakes_on_skip()
     await test_pause_not_broken_by_clear_skip()
     await test_runner_skip_account()
     await test_skip_file_watcher()
+    await test_console_commands()
+    await test_console_bare_enter_ignored()
     print("--- 全部用例通过 ---")
 
 

@@ -84,7 +84,7 @@ class Runner:
                 pass
 
     async def _watch_console(self) -> None:
-        """控制台模式：按 Enter（或输入 s 回车）跳过当前账号；输入 q 回车停止。"""
+        """控制台模式：输入 skip 回车跳过当前账号；输入 quit 回车停止。"""
         try:
             if not sys.stdin or not sys.stdin.isatty():
                 return
@@ -96,12 +96,15 @@ class Runner:
             if not line:  # 控制台被关闭 / EOF
                 return
             text = line.strip().lower()
-            if text in ("q", "quit", "exit", "stop"):
-                self.request_stop("控制台输入 q")
+            if text == "quit":
+                self.request_stop("控制台输入 quit")
                 return
-            if not self.skip_event.is_set():
-                self.log.info("收到控制台跳过请求，将跳过当前账号…")
-            self.skip_event.set()
+            if text == "skip":
+                if not self.skip_event.is_set():
+                    self.log.info("收到控制台跳过请求，将跳过当前账号…")
+                self.skip_event.set()
+            elif text:
+                self.log.info("未知命令「%s」（输入 skip 回车=跳过当前账号，输入 quit 回车=停止）", text)
 
     async def _sleep(self, seconds: float) -> None:
         """可被停止事件打断的等待。"""
@@ -244,7 +247,7 @@ class Runner:
         else:
             self.log.info("只跑一轮（loop_accounts=false 或 --once）")
         self.log.info("随时停止：按 Ctrl+C，或执行  python main.py stop")
-        self.log.info("跳过当前账号：运行中在控制台按 Enter（或输入 s 回车），或执行  python main.py skip")
+        self.log.info("跳过当前账号：运行中输入 skip 回车，或执行  python main.py skip")
 
     async def _run_account(self, pw, account: Account) -> str:
         """跑一个账号；返回 ok / failed / rate_limited / skipped / stopped。"""
