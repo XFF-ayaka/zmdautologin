@@ -565,6 +565,26 @@ class AccountSession:
             return 0.0
         return len(sa & sb) / len(sa | sb)
 
+    # OCR 常把艺术字读错：O→0、I→l/1 等，先把常见误读归一再匹配 LOADING
+    _LOADING_FIX = str.maketrans({"0": "O", "1": "I", "|": "I", "l": "L", "!": "I"})
+
+    @classmethod
+    def _looks_loading(cls, text: str) -> bool:
+        """判断画面是否还在加载（终末地的场景加载页是静态 TIPS + NOW LOADING，
+        OCR 有概率把 LOADING 这个艺术字漏读或读错，导致静态 TIPS 文本被误判为已进入游戏）。"""
+        if not text:
+            return False
+        # 归一化误读字符后再匹配（L0ADING / JNOW LOADING / LOADING.. 等都能覆盖）
+        norm = text.upper().translate(cls._LOADING_FIX)
+        if "LOADING" in norm or "LOAD" in norm:
+            return True
+        if "TIPS" in norm:  # 场景加载页的「TIPS: 塔卫二常识 …」
+            return True
+        return any(k in text for k in (
+            "正在加载", "加载中", "加载资源", "正在清理", "正在连接",
+            "连接服务器", "正在进入", "排队中", "加载中...",
+        ))
+
     async def _enter_game(self) -> None:
         self.phase("等待进入游戏")
         deadline = time.monotonic() + self.cfg.enter_timeout_seconds
@@ -580,6 +600,8 @@ class AccountSession:
         title_clicks = 0
         stable = 0
         step = 0
+        loading_logged = False
+        confirm_fails = 0
         while time.monotonic() < deadline:
             self._check_stop()
             try:
@@ -636,9 +658,20 @@ class AccountSession:
                     await self._pause(1.2)
                     last_text, stable = "", 0
                     continue
-            if any(k in text for k in ("NOW LOADING", "正在加载", "加载中", "Loading")):
+            if self._looks_loading(text):
+                # 加载画面：等 loading_wait_seconds 再点几次屏幕，循环直到画面不再有 loading
+                if not loading_logged:
+                    loading_logged = True
+                    self.log.info("检测到加载画面：%s", text[:80])
+                wait = max(5, self.cfg.loading_wait_seconds)
+                self.log.info("加载中，等待 %d 秒后点 %d 次屏幕再检查（剩余预算 %d 秒）",
+                              wait, self.cfg.loading_taps, int(deadline - time.monotonic()))
+                await self._pause(wait)
+                for _ in range(max(1, self.cfg.loading_taps)):
+                    self._check_stop()
+                    await self._tap(random.uniform(0.3, 0.7), random.uniform(0.3, 0.6))
+                    await self._pause(0.6)
                 last_text, stable = "", 0
-                await self._pause(1.0)
                 continue
             for kw, msg in (("实名", "该账号需要实名认证，无法自动进入游戏"),
                             ("时长已用完", "免费时长已用完"),
@@ -654,8 +687,31 @@ class AccountSession:
                 stable = 0
             last_text = text
             if stable >= 2:
-                self.log.info("识别到游戏画面：%s", text[:90])
-                return
+                # 复核：隔几秒再采一帧。加载页的静态文字（TIPS 等）也可能连续几帧相似，
+                # 若复核帧出现 loading 特征、或与刚才画面明显不同，就回到等待循环
+                await self._pause(6)
+                try:
+                    confirm = " ".join(self._clean_lines(await self._ocr_lines()))
+                except Exception:
+                    confirm = ""
+                if confirm and self._looks_loading(confirm):
+                    self.log.info("复核发现仍在加载（%s），继续等待", confirm[:60])
+                    last_text, stable, confirm_fails = "", 0, 0
+                    continue
+                if confirm and self._text_similar(confirm, text) >= 0.45:
+                    self.log.info("识别到游戏画面：%s", text[:90])
+                    return
+                if confirm:
+                    # 画面在明显变化：加载页是静态的，持续变化且无 loading 特征的画面基本就是游戏本体
+                    confirm_fails += 1
+                    self.log.info("复核画面发生变化（%d/2），继续观察", confirm_fails)
+                    if confirm_fails >= 2:
+                        self.log.info("画面持续变化且无 loading 特征，判定已进入游戏")
+                        return
+                else:
+                    confirm_fails = 0
+                last_text, stable = "", 0
+                continue
             await self._pause(1.0)
 
         await self._shot("enter_timeout")

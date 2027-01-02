@@ -22,7 +22,11 @@ class Config:
     random_taps_min: int = 3
     random_taps_max: int = 6
     # 从点击启动到出现游戏画面（串流）的最长等待秒数
-    enter_timeout_seconds: int = 420
+    enter_timeout_seconds: int = 900
+    # 检测到加载画面（loading）时：每轮等待多少秒后再点屏幕检查
+    loading_wait_seconds: int = 240
+    # 每轮加载等待结束后点几次屏幕（提示「点击任意位置继续」时用来推进画面）
+    loading_taps: int = 3
     # 登录弹窗出现后等待登录完成的最长秒数
     login_timeout_seconds: int = 240
     # 遇到需要人工处理的验证码/风控时，最多等待多少秒（0 表示不等待，直接判失败）
