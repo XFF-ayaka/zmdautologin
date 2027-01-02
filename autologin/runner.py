@@ -122,19 +122,37 @@ class Runner:
                 return 0
             self.status.update(state="running")
             self._log_plan()
+            end_message = "全部完成"
             async with async_playwright() as pw:
                 cycle = 0
+                succeeded: set[str] = set()
+                max_cycles = max(1, self.cfg.max_cycles)
                 while not self.stop_event.is_set():
+                    pending = [a for a in self.accounts if a.phone not in succeeded]
+                    if not pending:
+                        end_message = "全部账号成功"
+                        self.log.info("全部 %d 个账号都已成功，结束运行", len(self.accounts))
+                        break
+                    if cycle >= max_cycles:
+                        end_message = f"达到最大轮数 {max_cycles}"
+                        self.log.info("已达到最大轮数 %d，结束运行；未成功账号：%s",
+                                      max_cycles, "、".join(a.name for a in pending))
+                        break
                     cycle += 1
                     self.status.update(cycle=cycle)
+                    skipped = len(self.accounts) - len(pending)
+                    self.log.info("==== 第 %d/%d 轮：本轮执行 %d 个账号%s ====",
+                                  cycle, max_cycles, len(pending),
+                                  f"（跳过已成功的 {skipped} 个）" if skipped else "")
                     ok_count = 0
                     limited_count = 0
-                    for account in self.accounts:
+                    for account in pending:
                         if self.stop_event.is_set():
                             break
                         result = await self._run_account(pw, account)
                         if result == "ok":
                             ok_count += 1
+                            succeeded.add(account.phone)
                         elif result == "rate_limited":
                             limited_count += 1
                         if self.stop_event.is_set():
@@ -142,6 +160,8 @@ class Runner:
                         await self._sleep(self.cfg.cycle_delay_seconds)
                     if self.stop_event.is_set():
                         break
+                    self.log.info("第 %d 轮结束：本轮成功 %d 个；累计成功 %d/%d",
+                                  cycle, ok_count, len(succeeded), len(self.accounts))
                     if self.once:
                         self.log.info("--once：完成一轮账号后退出")
                         break
@@ -154,9 +174,8 @@ class Runner:
                                          limited_count, wait)
                         self.status.update(phase=f"限流冷却 {wait}s")
                         await self._sleep(wait)
-                    self.log.info("已完成第 %d 轮，重新从第一个账号开始", cycle)
             self.status.update(state="stopped", current_account=None, phase=None,
-                               message=self._stop_reason or "全部完成")
+                               message=self._stop_reason or end_message)
             return 0
         except asyncio.CancelledError:
             cancelled = True
@@ -181,6 +200,10 @@ class Runner:
         self.log.info("默认游戏：%s；进入游戏后停留 %d 秒；浏览器：%s",
                       self.cfg.game_title, self.cfg.stay_seconds,
                       "后台（headless）" if self.cfg.headless else "显示窗口")
+        if self.cfg.loop_accounts:
+            self.log.info("最多执行 %d 轮；某个账号成功后，后面的轮次跳过它", self.cfg.max_cycles)
+        else:
+            self.log.info("只跑一轮（loop_accounts=false 或 --once）")
         self.log.info("随时停止：按 Ctrl+C，或执行  python main.py stop")
 
     async def _run_account(self, pw, account: Account) -> str:

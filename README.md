@@ -94,7 +94,8 @@ copy accounts.example.json accounts.json      # Windows 命令提示符
 | `viewport_width` / `viewport_height` | `1440` / `900` | 浏览器视口大小（OCR 点击坐标按视口比例换算，改了也能用） |
 | `cycle_delay_seconds` | `5` | 两个账号之间的间隔秒数 |
 | `retries_per_account` | `1` | 单个账号失败后的重试次数 |
-| `loop_accounts` | `true` | `true` = 所有账号跑完一轮后重新从第一个开始，直到手动停止；`false` = 只跑一轮 |
+| `loop_accounts` | `true` | 多轮重试开关：`true` = 本轮失败的账号在后续轮次继续尝试（已成功的账号下一轮跳过），最多 `max_cycles` 轮；`false` = 只跑一轮 |
+| `max_cycles` | `4` | 最多执行几轮（所有账号都成功后提前结束） |
 | `start_at` | `null` | 默认定时开始时间，如 `"23:30"` 或 `"2026-01-01 08:00"`；`null` 表示立即开始 |
 | `stop_file` | `STOP` | 停止标志文件名 |
 
@@ -142,6 +143,7 @@ python main.py status
 python main.py run --only 账号A 账号B      # 只跑指定账号（名字或手机号都可以）
 python main.py run --stay 90               # 临时改进入游戏后的停留秒数
 python main.py run --once                  # 所有账号只跑一轮
+python main.py run --cycles 2              # 最多执行 2 轮（默认 4 轮；已成功的账号后续轮次跳过）
 python main.py run --show                  # 显示浏览器窗口（覆盖 config 的 headless）
 python main.py run --headless              # 后台运行（覆盖 config）
 ```

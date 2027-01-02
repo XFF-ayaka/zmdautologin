@@ -33,6 +33,8 @@ def cmd_run(args) -> int:
         cfg.headless = False
     if args.once:
         cfg.loop_accounts = False
+    if args.cycles is not None:
+        cfg.max_cycles = max(1, args.cycles)
     if args.stay is not None:
         cfg.stay_seconds = args.stay
 
@@ -115,6 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="开始运行（立即或定时）")
     r.add_argument("--at", help="定时开始时间：HH:MM（今天，已过则明天）或 \"YYYY-MM-DD HH:MM[:SS]\"")
     r.add_argument("--once", action="store_true", help="只把所有账号跑一轮就退出")
+    r.add_argument("--cycles", type=int, metavar="N", help="最多执行几轮（默认用 config.json 的 max_cycles，默认 4；成功的账号后续轮次跳过）")
     r.add_argument("--only", nargs="+", metavar="账号", help="只跑指定账号（名字或手机号）")
     r.add_argument("--accounts", help="账号文件路径（默认 accounts.json）")
     r.add_argument("--config", help="配置文件路径（默认 config.json）")

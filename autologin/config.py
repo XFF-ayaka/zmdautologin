@@ -42,8 +42,10 @@ class Config:
     cycle_delay_seconds: int = 5
     # 每个账号失败后的重试次数
     retries_per_account: int = 1
-    # 所有账号跑完一轮后是否重新从第一个账号开始
+    # 是否多轮重试：true = 失败的账号在后续轮次继续尝试（已成功的账号下一轮跳过），最多 max_cycles 轮；false = 只跑一轮
     loop_accounts: bool = True
+    # 最多执行几轮（所有账号都成功后提前结束）
+    max_cycles: int = 4
     # 定时开始时间，格式 "HH:MM" 或 "YYYY-MM-DD HH:MM[:SS]"；None 表示立即开始
     start_at: str | None = None
     # 一键停止标志文件名（放在项目根目录）

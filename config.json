@@ -16,6 +16,7 @@
   "cycle_delay_seconds": 5,
   "retries_per_account": 1,
   "loop_accounts": true,
+  "max_cycles": 4,
   "start_at": null,
   "stop_file": "STOP"
 }
