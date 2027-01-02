@@ -166,6 +166,16 @@ class AccountSession:
         except Exception:
             return ""
 
+    async def _quota_exhausted(self) -> bool:
+        """页面是否弹出了「您今日的免费时长已用光」提示。"""
+        try:
+            page = await self._ensure_page()
+            return await page.evaluate(
+                "() => { const t = document.body ? document.body.innerText : ''; "
+                "return t.includes('免费时长已用光') || t.includes('免费时长已用完'); }")
+        except Exception:
+            return False
+
     async def _has_captcha(self) -> bool:
         try:
             page = await self._ensure_page()
@@ -185,6 +195,13 @@ class AccountSession:
     async def _open_search(self) -> None:
         self.phase("打开 cg.163.com")
         page = await self._ensure_page()
+        # 同一 URL（hash 路由）直接 goto 不一定真正重新加载；先跳 about:blank 强制刷新，
+        # 避免限流重试时残留的登录弹窗遮罩把卡片挡住
+        try:
+            if page.url.startswith("https://cg.163.com"):
+                await page.goto("about:blank", timeout=15000)
+        except Exception:
+            pass
         await page.goto(SEARCH_URL, wait_until="domcontentloaded", timeout=60000)
         await self._pause(3.0)
         await self._dismiss_popup()
@@ -469,6 +486,9 @@ class AccountSession:
                 toast = await self._read_toast()
                 if toast:
                     raise AccountError(f"启动游戏失败：{toast}")
+                if await self._quota_exhausted():
+                    await self._shot("no_quota")
+                    raise AccountError("今日免费时长已用光，无法启动云游戏（次日 0 点重置，或看广告/开通会员获取时长）")
                 await self._pause(0.5)
             if GAME_URL_MARK not in page.url:
                 await self._shot("no_run_page")
